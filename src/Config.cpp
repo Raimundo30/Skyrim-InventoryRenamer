@@ -115,6 +115,8 @@ namespace Config
 				g_settings.allowWeapons = ParseBool(v, g_settings.allowWeapons);
 			} else if (k == "ALLOWARMOR") {
 				g_settings.allowArmor = ParseBool(v, g_settings.allowArmor);
+			} else if (k == "SHOWHINT") {
+				g_settings.showHint = ParseBool(v, g_settings.showHint);
 			} else if (k == "DEBUG") {
 				g_settings.debug = ParseBool(v, g_settings.debug);
 			} else if (k == "MAXLENGTH") {
@@ -123,7 +125,7 @@ namespace Config
 				} catch (...) {}
 			}
 		}
-		logger::info("Config: key=0x{:X} shift={} ctrl={} alt={} debug={}", g_settings.key, g_settings.shift, g_settings.ctrl, g_settings.alt, g_settings.debug);
+		logger::info("Config: key=0x{:X} shift={} ctrl={} alt={} showHint={} debug={}", g_settings.key, g_settings.shift, g_settings.ctrl, g_settings.alt, g_settings.showHint, g_settings.debug);
 	}
 
 	const Settings& Get()

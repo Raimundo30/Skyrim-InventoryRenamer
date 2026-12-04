@@ -11,7 +11,8 @@ namespace Config
 		bool          allowWeapons{ true };
 		bool          allowArmor{ true };  // includes rings, amulets, circlets
 		std::size_t   maxLength{ 64 };
-		bool          debug{ true };  // step-by-step log lines; on while testing
+		bool          showHint{ true };  // "[key] Rename" button in the inventory's bottom bar
+		bool          debug{ false };  // step-by-step log lines (+ menu dump); Debug = true in the ini
 	};
 
 	void            Load();

@@ -14,6 +14,9 @@ namespace Renamer
 			RE::ExtraDataList*      xList{ nullptr };  // nullptr = plain stack with no extra data yet
 		};
 
+		// Set while the hint asks CanRename(): it runs on every highlight change, so its steps stay out of the debug log.
+		bool g_quiet = false;
+
 		RE::ItemList* GetInventoryList()
 		{
 			auto* ui = RE::UI::GetSingleton();
@@ -26,7 +29,7 @@ namespace Renamer
 				return nullptr;
 			}
 			auto* list = menu->GetRuntimeData().itemList;
-			logger::debug("InventoryMenu found, itemList=0x{:X}", reinterpret_cast<std::uintptr_t>(list));
+			if (!g_quiet) logger::debug("InventoryMenu found, itemList=0x{:X}", reinterpret_cast<std::uintptr_t>(list));
 			return list;
 		}
 
@@ -40,12 +43,12 @@ namespace Renamer
 				if (entry.GetMember("itemIndex", &idx) && idx.IsNumber()) {
 					const auto i = static_cast<std::int32_t>(idx.GetNumber());
 					if (i >= 0 && static_cast<std::size_t>(i) < a_list->items.size()) {
-						logger::debug("Selection via selectedEntry.itemIndex={} (items={})", i, a_list->items.size());
+						if (!g_quiet) logger::debug("Selection via selectedEntry.itemIndex={} (items={})", i, a_list->items.size());
 						return a_list->items[static_cast<std::uint32_t>(i)];
 					}
 				}
 			}
-			logger::debug("Selection via vanilla selectedIndex fallback (items={})", a_list->items.size());
+			if (!g_quiet) logger::debug("Selection via vanilla selectedIndex fallback (items={})", a_list->items.size());
 			return a_list->GetSelectedItem();
 		}
 
@@ -104,7 +107,7 @@ namespace Renamer
 				return std::nullopt;
 			}
 
-			logger::debug("Highlighted {:08X} '{}' hasExtraList={}", obj->GetFormID(), obj->GetName() ? obj->GetName() : "", xList != nullptr);
+			if (!g_quiet) logger::debug("Highlighted {:08X} '{}' hasExtraList={}", obj->GetFormID(), obj->GetName() ? obj->GetName() : "", xList != nullptr);
 			return Resolved{ list, entry, obj, xList };
 		}
 
@@ -163,6 +166,34 @@ namespace Renamer
 			return nullptr;
 		}
 
+		// Takes a_xl out of the entry's list (BSSimpleList has no remove()). Returns true if it was there.
+		bool DetachExtraList(RE::InventoryEntryData* a_entry, RE::ExtraDataList* a_xl)
+		{
+			auto* list = a_entry ? a_entry->extraLists : nullptr;
+			if (!list || list->empty()) {
+				return false;
+			}
+			// Rebuild without a_xl: erase_after needs const iterators, which don't compile in this CommonLib,
+			// and pop_front on a one-element list leaves the inline head dangling. clear() resets it to nullptr.
+			std::vector<RE::ExtraDataList*> keep;
+			bool                            found = false;
+			for (auto* x : *list) {
+				if (x == a_xl) {
+					found = true;
+				} else if (x) {
+					keep.push_back(x);
+				}
+			}
+			if (!found) {
+				return false;
+			}
+			list->clear();
+			for (auto it = keep.rbegin(); it != keep.rend(); ++it) {
+				list->push_front(*it);
+			}
+			return true;
+		}
+
 		// Asks the menu itself to rebuild the list so the new name shows immediately.
 		void RefreshInventory()
 		{
@@ -194,6 +225,15 @@ namespace Renamer
 		return Target{ r->obj->GetFormID(), CurrentName(*r) };
 	}
 
+	bool CanRename()
+	{
+		g_quiet = true;
+		std::string err;
+		const bool  ok = Resolve(err).has_value();
+		g_quiet = false;
+		return ok;
+	}
+
 	bool Apply(RE::FormID a_formID, std::string a_name, std::string& a_error, std::string& a_note)
 	{
 		a_name = Sanitize(std::move(a_name), Config::Get().maxLength);
@@ -207,6 +247,17 @@ namespace Renamer
 			return false;
 		}
 
+		// Same name as now: nothing to do (renaming would only split the copy off its pile for no reason).
+		if (!a_name.empty() && a_name == CurrentName(*r)) {
+			logger::info("Name of {:08X} unchanged, nothing done", a_formID);
+			return true;
+		}
+		// The item's original name on a renamed item counts as "restore the default", so it can stack again.
+		if (const char* base = r->obj->GetName(); base && a_name == base) {
+			logger::debug("Apply: original name typed, treating it as a reset");
+			a_name.clear();
+		}
+
 		if (a_name.empty()) {
 			// Blank name = restore the default: drop the player-set name and let the game rebuild it.
 			auto* text = r->xList ? r->xList->GetByType<RE::ExtraTextDisplayData>() : nullptr;
@@ -216,6 +267,15 @@ namespace Renamer
 			}
 			logger::debug("Apply: blank name, removing custom name data");
 			r->xList->RemoveByType(RE::ExtraDataType::kTextDisplayData);  // unlinks and deletes it
+			// A copy we split off earlier now has an empty extra list: drop it so the copy rejoins the plain pile.
+			if (r->xList->begin() == r->xList->end()) {
+				if (DetachExtraList(FindRealEntry(r->obj), r->xList)) {
+					logger::debug("Apply: extra list now empty, removed it so the copy stacks again");
+					// The menu's row copies may still point at it until the refresh rebuilds them: free it a frame later.
+					auto* xl = r->xList;
+					SKSE::GetTaskInterface()->AddTask([xl]() { delete xl; });
+				}
+			}
 			RefreshInventory();
 			logger::info("Restored default name of {:08X}", a_formID);
 			return true;

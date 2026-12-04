@@ -1,5 +1,7 @@
 #include "PCH.h"
 #include "Config.h"
+#include "Hint.h"
+#include "MenuDump.h"
 #include "Rename.h"
 #include "TextPrompt.h"
 
@@ -7,6 +9,9 @@ namespace
 {
 	// True from the moment the box is requested until its result has been handled on the game thread.
 	std::atomic_bool g_busy{ false };
+
+	// Debug only: dump the menu structure once per Inventory opening, on the first hotkey press.
+	std::atomic_bool g_dumpedThisOpening{ false };
 
 	// HUD notifications are hidden while a menu is open, so refusals also get a sound you can hear right away.
 	void Refuse(const std::string& a_why)
@@ -77,6 +82,9 @@ namespace
 				if (!modsOk || !invOpen || consoleOpen) {
 					continue;
 				}
+				if (cfg.debug && !g_dumpedThisOpening.exchange(true)) {
+					MenuDump::Queue();
+				}
 				if (g_busy) {
 					// A box is already open (maybe hidden behind the game): bring it back instead of ignoring the key.
 					TextPrompt::BringToFront();
@@ -94,6 +102,10 @@ namespace
 	public:
 		RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
 		{
+			if (a_event && a_event->opening && a_event->menuName == RE::InventoryMenu::MENU_NAME) {
+				g_dumpedThisOpening = false;
+				Hint::Install();
+			}
 			if (a_event && !a_event->opening && a_event->menuName == RE::InventoryMenu::MENU_NAME && TextPrompt::IsOpen()) {
 				logger::debug("Inventory closed while the rename box was open: cancelling it");
 				TextPrompt::Cancel();
