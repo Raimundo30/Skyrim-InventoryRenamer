@@ -91,6 +91,14 @@ namespace Renamer
 				a_error = "Quest items can't be renamed";
 				return std::nullopt;
 			}
+			// Items whose name a quest supplies (via a message on the name data) aren't flagged as quest objects,
+			// and the game ignores renames on them: refuse here, before the box opens.
+			if (xList) {
+				if (const auto* t = xList->GetByType<RE::ExtraTextDisplayData>(); t && (t->displayNameText || t->ownerQuest)) {
+					a_error = "Quest items can't be renamed";
+					return std::nullopt;
+				}
+			}
 			if (!xList && entry->IsWorn()) {
 				a_error = "This item can't be renamed right now";
 				return std::nullopt;
@@ -116,6 +124,43 @@ namespace Renamer
 			}
 			const char* base = r.obj->GetName();
 			return base ? base : "";
+		}
+
+		// CommonLibSSE-NG cross-runtime builds (SE+AE both enabled) declare BaseExtraList with no members, so
+		// sizeof(RE::ExtraDataList) is smaller than the game's real object and `new RE::ExtraDataList()` lets the
+		// game's constructor write past the end of the allocation (heap corruption -> crash a moment later).
+		// Allocate the real size on the game heap and run the game's own constructor on it.
+		RE::ExtraDataList* NewExtraDataList()
+		{
+			constexpr std::size_t kGameSize = 0x20;  // AE 1.6.629+: vtable, data, presence, lock (SE needs 0x18)
+			logger::debug("NewExtraDataList: C++ sizeof={:#x}, allocating {:#x}", sizeof(RE::ExtraDataList), kGameSize);
+			void* mem = RE::malloc(kGameSize);
+			if (!mem) {
+				return nullptr;
+			}
+			std::memset(mem, 0, kGameSize);
+			auto* xl = static_cast<RE::ExtraDataList*>(mem);
+			REL::Relocation<void(RE::ExtraDataList*)> ctor{ RELOCATION_ID(11437, 11583) };  // same as ExtraDataList()
+			ctor(xl);
+			return xl;
+		}
+
+		// The menu's row (item->data.objDesc) is the menu's own copy of the inventory entry: it shares the
+		// ExtraDataList objects with the player's real entry, but not the list that holds them. So a new extra
+		// list has to go on the player's real entry in InventoryChanges, or the next refresh throws it away.
+		RE::InventoryEntryData* FindRealEntry(RE::TESBoundObject* a_obj)
+		{
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			auto* changes = player ? player->GetInventoryChanges() : nullptr;
+			if (!changes || !changes->entryList) {
+				return nullptr;
+			}
+			for (auto* e : *changes->entryList) {
+				if (e && e->object == a_obj) {
+					return e;
+				}
+			}
+			return nullptr;
 		}
 
 		// Asks the menu itself to rebuild the list so the new name shows immediately.
@@ -152,10 +197,6 @@ namespace Renamer
 	bool Apply(RE::FormID a_formID, std::string a_name, std::string& a_error, std::string& a_note)
 	{
 		a_name = Sanitize(std::move(a_name), Config::Get().maxLength);
-		if (a_name.empty()) {
-			a_error = "Empty name, nothing changed";
-			return false;
-		}
 
 		const auto r = Resolve(a_error);
 		if (!r) {
@@ -166,10 +207,18 @@ namespace Renamer
 			return false;
 		}
 
-		auto* player = RE::PlayerCharacter::GetSingleton();
-		if (!player) {
-			a_error = "No player";
-			return false;
+		if (a_name.empty()) {
+			// Blank name = restore the default: drop the player-set name and let the game rebuild it.
+			auto* text = r->xList ? r->xList->GetByType<RE::ExtraTextDisplayData>() : nullptr;
+			if (!text || !text->IsPlayerSet()) {
+				a_error = "This item has no custom name to clear";
+				return false;
+			}
+			logger::debug("Apply: blank name, removing custom name data");
+			r->xList->RemoveByType(RE::ExtraDataType::kTextDisplayData);  // unlinks and deletes it
+			RefreshInventory();
+			logger::info("Restored default name of {:08X}", a_formID);
+			return true;
 		}
 
 		if (r->xList) {
@@ -195,14 +244,34 @@ namespace Renamer
 				logger::info("{} (they share one entry)", a_note);
 			}
 		} else {
-			// Case B: plain row with no extra data. Take one copy out and put it back with its own name,
-			// so the other copies keep the original name.
-			auto* xl = new RE::ExtraDataList();
+			// Case B: plain row with no extra data. Split one copy off in place by giving the entry a new
+			// extra-data list (no ExtraCount = 1 item) carrying the name; the other copies keep the original name.
+			// Don't remove/re-add the item: with a single copy that frees the entry the open menu still points at.
+			auto* real = FindRealEntry(r->obj);
+			if (!real) {
+				logger::debug("Apply: no entry for {:08X} in the player's InventoryChanges", a_formID);
+				a_error = "This item can't be renamed";
+				return false;
+			}
+			std::int32_t inLists = 0;
+			if (real->extraLists) {
+				for (auto* x : *real->extraLists) {
+					if (x) inLists += x->GetCount();
+				}
+			}
+			logger::debug("Apply: real entry countDelta={} inExtraLists={}", real->countDelta, inLists);
+			if (real->countDelta - inLists < 1) {
+				a_error = "This item can't be renamed right now";
+				return false;
+			}
+			auto* xl = NewExtraDataList();  // not `new RE::ExtraDataList()`: see NewExtraDataList
+			if (!xl) {
+				a_error = "Out of memory, nothing renamed";
+				return false;
+			}
 			xl->Add(new RE::ExtraTextDisplayData(a_name.c_str()));
-			logger::debug("Apply: plain row, removing one copy");
-			player->RemoveItem(r->obj, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
-			logger::debug("Apply: adding the renamed copy back");
-			player->AddObjectToContainer(r->obj, xl, 1, nullptr);
+			logger::debug("Apply: plain row, splitting one copy into its own named extra data");
+			real->AddExtraList(xl);
 		}
 
 		logger::debug("Name stored, refreshing list");

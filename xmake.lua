@@ -1,5 +1,5 @@
--- Based on the Arcane-Disenchanter-NG xmake.lua. Project lives in C:\Dev\InventoryRenamer
--- and shares CommonLibSSE-NG with the Disenchanter at C:\Dev\lib\commonlibsse-ng.
+-- Based on the Arcane-Disenchanter-NG xmake.lua. Project lives in C:\Dev\Skyrim-InventoryRenamer
+-- and shares CommonLibSSE-NG with the Disenchanter at C:\Dev\Skyrim-lib\commonlibsse-ng.
 
 set_xmakever("3.0.0")
 
@@ -30,7 +30,7 @@ set_config("skyrim_vr", false)
 set_config("skse_xbyak", true)
 
 -- shared copy, one level up from this project folder
-includes("../lib/commonlibsse-ng")
+includes("../Skyrim-lib/commonlibsse-ng")
 
 -- targets
 target("InventoryRenamer")

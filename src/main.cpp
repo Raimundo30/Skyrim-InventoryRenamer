@@ -31,7 +31,7 @@ namespace
 			// Back to the game thread before touching any game state.
 			SKSE::GetTaskInterface()->AddTask([formID, a_result = std::move(a_result)]() {
 				logger::debug("Prompt returned: {}", !a_result ? "cancelled" : (a_result->empty() ? "empty name" : "new name"));
-				if (a_result && !a_result->empty()) {
+				if (a_result) {  // an empty name restores the default name
 					std::string err;
 					std::string note;
 					if (!Renamer::Apply(formID, *a_result, err, note)) {
