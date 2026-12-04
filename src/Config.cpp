@@ -115,13 +115,15 @@ namespace Config
 				g_settings.allowWeapons = ParseBool(v, g_settings.allowWeapons);
 			} else if (k == "ALLOWARMOR") {
 				g_settings.allowArmor = ParseBool(v, g_settings.allowArmor);
+			} else if (k == "DEBUG") {
+				g_settings.debug = ParseBool(v, g_settings.debug);
 			} else if (k == "MAXLENGTH") {
 				try {
 					g_settings.maxLength = std::clamp<std::size_t>(std::stoul(v), 1, 200);
 				} catch (...) {}
 			}
 		}
-		logger::info("Config: key=0x{:X} shift={} ctrl={} alt={}", g_settings.key, g_settings.shift, g_settings.ctrl, g_settings.alt);
+		logger::info("Config: key=0x{:X} shift={} ctrl={} alt={} debug={}", g_settings.key, g_settings.shift, g_settings.ctrl, g_settings.alt, g_settings.debug);
 	}
 
 	const Settings& Get()

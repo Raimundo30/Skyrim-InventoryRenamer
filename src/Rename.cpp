@@ -26,7 +26,7 @@ namespace Renamer
 				return nullptr;
 			}
 			auto* list = menu->GetRuntimeData().itemList;
-			logger::info("InventoryMenu found, itemList=0x{:X}", reinterpret_cast<std::uintptr_t>(list));
+			logger::debug("InventoryMenu found, itemList=0x{:X}", reinterpret_cast<std::uintptr_t>(list));
 			return list;
 		}
 
@@ -40,12 +40,12 @@ namespace Renamer
 				if (entry.GetMember("itemIndex", &idx) && idx.IsNumber()) {
 					const auto i = static_cast<std::int32_t>(idx.GetNumber());
 					if (i >= 0 && static_cast<std::size_t>(i) < a_list->items.size()) {
-						logger::info("Selection via selectedEntry.itemIndex={} (items={})", i, a_list->items.size());
+						logger::debug("Selection via selectedEntry.itemIndex={} (items={})", i, a_list->items.size());
 						return a_list->items[static_cast<std::uint32_t>(i)];
 					}
 				}
 			}
-			logger::info("Selection via vanilla selectedIndex fallback (items={})", a_list->items.size());
+			logger::debug("Selection via vanilla selectedIndex fallback (items={})", a_list->items.size());
 			return a_list->GetSelectedItem();
 		}
 
@@ -87,12 +87,16 @@ namespace Renamer
 					}
 				}
 			}
-			if (!xList && (entry->IsWorn() || entry->IsQuestObject())) {
+			if (entry->IsQuestObject()) {
+				a_error = "Quest items can't be renamed";
+				return std::nullopt;
+			}
+			if (!xList && entry->IsWorn()) {
 				a_error = "This item can't be renamed right now";
 				return std::nullopt;
 			}
 
-			logger::info("Highlighted {:08X} '{}' hasExtraList={}", obj->GetFormID(), obj->GetName() ? obj->GetName() : "", xList != nullptr);
+			logger::debug("Highlighted {:08X} '{}' hasExtraList={}", obj->GetFormID(), obj->GetName() ? obj->GetName() : "", xList != nullptr);
 			return Resolved{ list, entry, obj, xList };
 		}
 
@@ -145,7 +149,7 @@ namespace Renamer
 		return Target{ r->obj->GetFormID(), CurrentName(*r) };
 	}
 
-	bool Apply(RE::FormID a_formID, std::string a_name, std::string& a_error)
+	bool Apply(RE::FormID a_formID, std::string a_name, std::string& a_error, std::string& a_note)
 	{
 		a_name = Sanitize(std::move(a_name), Config::Get().maxLength);
 		if (a_name.empty()) {
@@ -169,30 +173,39 @@ namespace Renamer
 		}
 
 		if (r->xList) {
-			// Case A: stack already has extra data -> set/replace its custom name in place.
-			if (auto* t = r->xList->GetByType<RE::ExtraTextDisplayData>()) {
-				t->SetName(a_name.c_str());
+			// Case A: the row already has extra data (equipped, tempered, enchanted, favorited...): name it in place.
+			// Every item in this row shares that data, so a row of several identical items is renamed together.
+			const auto count = r->xList->GetCount();
+			auto*      text = r->xList->GetByType<RE::ExtraTextDisplayData>();
+			if (text) {
+				logger::debug("Apply: updating existing name data");
+				text->SetName(a_name.c_str());
 			} else {
-				RE::ExtraTextDisplayData* t2 = nullptr;
-				if (auto* health = r->xList->GetByType<RE::ExtraHealth>()) {
-					t2 = new RE::ExtraTextDisplayData(r->obj, health->health);  // keeps the tempering suffix working
-				} else {
-					t2 = new RE::ExtraTextDisplayData(a_name.c_str());
-				}
-				t2->SetName(a_name.c_str());
-				r->xList->Add(t2);
+				logger::debug("Apply: adding name data to existing extra data");
+				text = new RE::ExtraTextDisplayData(a_name.c_str());  // the constructor stores the name
+				r->xList->Add(text);
+			}
+			// The game ignores SetName on names that a quest controls; report that instead of claiming success.
+			if (!text->IsPlayerSet()) {
+				a_error = "This item's name is set by a quest and can't be changed";
+				return false;
+			}
+			if (count > 1) {
+				a_note = std::format("Renamed all {} items in this stack", count);
+				logger::info("{} (they share one entry)", a_note);
 			}
 		} else {
-			// Case B: plain stack. Pull one copy out and put it back with its own extra data attached.
+			// Case B: plain row with no extra data. Take one copy out and put it back with its own name,
+			// so the other copies keep the original name.
 			auto* xl = new RE::ExtraDataList();
-			auto* t = new RE::ExtraTextDisplayData(a_name.c_str());
-			t->SetName(a_name.c_str());
-			xl->Add(t);
+			xl->Add(new RE::ExtraTextDisplayData(a_name.c_str()));
+			logger::debug("Apply: plain row, removing one copy");
 			player->RemoveItem(r->obj, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+			logger::debug("Apply: adding the renamed copy back");
 			player->AddObjectToContainer(r->obj, xl, 1, nullptr);
 		}
 
-		logger::info("Name stored ({}), refreshing list", r->xList ? "existing extra data" : "new extra data");
+		logger::debug("Name stored, refreshing list");
 		RefreshInventory();
 		logger::info("Renamed {:08X} to '{}'", a_formID, a_name);
 		return true;

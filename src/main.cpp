@@ -5,33 +5,42 @@
 
 namespace
 {
-	std::atomic_bool g_promptOpen{ false };
-	bool             g_shift{ false };
-	bool             g_ctrl{ false };
-	bool             g_alt{ false };
+	// True from the moment the box is requested until its result has been handled on the game thread.
+	std::atomic_bool g_busy{ false };
+
+	// HUD notifications are hidden while a menu is open, so refusals also get a sound you can hear right away.
+	void Refuse(const std::string& a_why)
+	{
+		logger::info("Refused: {}", a_why);
+		RE::PlaySound("UIMenuCancel");
+		RE::SendHUDMessage::ShowHUDMessage(a_why.c_str());
+	}
 
 	void BeginRename()
 	{
 		std::string err;
 		const auto  target = Renamer::GetTarget(err);
 		if (!target) {
-			RE::SendHUDMessage::ShowHUDMessage(err.c_str());
+			Refuse(err);
 			return;
 		}
 
-		g_promptOpen = true;
+		g_busy = true;
 		const auto formID = target->formID;
 		TextPrompt::Show(target->currentName, [formID](std::optional<std::string> a_result) {
 			// Back to the game thread before touching any game state.
 			SKSE::GetTaskInterface()->AddTask([formID, a_result = std::move(a_result)]() {
+				logger::debug("Prompt returned: {}", !a_result ? "cancelled" : (a_result->empty() ? "empty name" : "new name"));
 				if (a_result && !a_result->empty()) {
 					std::string err;
-					if (!Renamer::Apply(formID, *a_result, err)) {
-						logger::warn("Rename failed: {}", err);
-						RE::SendHUDMessage::ShowHUDMessage(err.c_str());
+					std::string note;
+					if (!Renamer::Apply(formID, *a_result, err, note)) {
+						Refuse(err);
+					} else if (!note.empty()) {
+						RE::SendHUDMessage::ShowHUDMessage(note.c_str());
 					}
 				}
-				g_promptOpen = false;
+				g_busy = false;
 			});
 		});
 	}
@@ -46,60 +55,55 @@ namespace
 			}
 			const auto& cfg = Config::Get();
 
-			static bool s_first = true;
-			if (s_first) {
-				s_first = false;
-				logger::info("[diag] Input sink received its first event batch");
-			}
-
 			for (auto* e = *a_events; e; e = e->next) {
 				auto* btn = e->AsButtonEvent();
-				if (!btn) {
+				if (!btn || btn->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
+					continue;
+				}
+				if (btn->GetIDCode() != cfg.key || !btn->IsDown()) {
 					continue;
 				}
 
-				// --- temporary diagnostics (first few events only) ---
-				static int s_anyLogged = 0;
-				if (s_anyLogged < 12 && btn->IsDown()) {
-					++s_anyLogged;
-					logger::info("[diag] ButtonEvent down: device={} code=0x{:X}", static_cast<std::uint32_t>(btn->GetDevice()), btn->GetIDCode());
-				}
+				bool shift = false, ctrl = false, alt = false;
+				TextPrompt::GetModifierState(shift, ctrl, alt);
 
-				if (btn->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
+				auto*      ui = RE::UI::GetSingleton();
+				const bool invOpen = ui && ui->IsMenuOpen(RE::InventoryMenu::MENU_NAME);
+				const bool consoleOpen = ui && ui->IsMenuOpen(RE::Console::MENU_NAME);
+				const bool modsOk = (shift == cfg.shift) && (ctrl == cfg.ctrl) && (alt == cfg.alt);
+				logger::debug("Hotkey seen: mods(shift={} ctrl={} alt={}) ok={} inventoryOpen={} busy={} boxOpen={}",
+					shift, ctrl, alt, modsOk, invOpen, g_busy.load(), TextPrompt::IsOpen());
+
+				if (!modsOk || !invOpen || consoleOpen) {
 					continue;
 				}
-				const auto code = btn->GetIDCode();
-
-				// track modifiers
-				const bool pressed = btn->IsPressed();
-				if (code == 0x2A || code == 0x36) g_shift = pressed;
-				if (code == 0x1D || code == 0x9D) g_ctrl = pressed;
-				if (code == 0x38 || code == 0xB8) g_alt = pressed;
-
-				static int s_keyLogged = 0;
-				if (s_keyLogged < 40 && btn->IsDown()) {
-					++s_keyLogged;
-					auto* ui0 = RE::UI::GetSingleton();
-					const bool invOpen = ui0 && ui0->IsMenuOpen(RE::InventoryMenu::MENU_NAME);
-					logger::info("[diag] Key down: code=0x{:X} hotkey=0x{:X} mods(shift={} ctrl={} alt={}) wantMods({} {} {}) inventoryOpen={} promptOpen={}",
-						code, cfg.key, g_shift, g_ctrl, g_alt, cfg.shift, cfg.ctrl, cfg.alt, invOpen, g_promptOpen.load());
+				if (g_busy) {
+					// A box is already open (maybe hidden behind the game): bring it back instead of ignoring the key.
+					TextPrompt::BringToFront();
+					continue;
 				}
-
-				if (code != cfg.key || !btn->IsDown()) continue;
-				if (g_shift != cfg.shift || g_ctrl != cfg.ctrl || g_alt != cfg.alt) continue;
-				if (g_promptOpen) continue;
-
-				auto* ui = RE::UI::GetSingleton();
-				if (!ui || !ui->IsMenuOpen(RE::InventoryMenu::MENU_NAME) || ui->IsMenuOpen(RE::Console::MENU_NAME)) continue;
-
-				logger::info("Hotkey pressed in Inventory");
 				BeginRename();
 			}
 			return RE::BSEventNotifyControl::kContinue;
 		}
 	};
 
-	InputSink g_sink;
+	// Closing the Inventory while the box is open cancels the box, so nothing is left hanging.
+	class MenuSink : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
+	{
+	public:
+		RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
+		{
+			if (a_event && !a_event->opening && a_event->menuName == RE::InventoryMenu::MENU_NAME && TextPrompt::IsOpen()) {
+				logger::debug("Inventory closed while the rename box was open: cancelling it");
+				TextPrompt::Cancel();
+			}
+			return RE::BSEventNotifyControl::kContinue;
+		}
+	};
+
+	InputSink g_inputSink;
+	MenuSink  g_menuSink;
 
 	void InitLogger()
 	{
@@ -109,7 +113,7 @@ namespace
 		auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(path->string(), true);
 		auto log = std::make_shared<spdlog::logger>("global log", std::move(sink));
 		log->set_level(spdlog::level::info);
-		log->flush_on(spdlog::level::info);
+		log->flush_on(spdlog::level::debug);
 		spdlog::set_default_logger(std::move(log));
 	}
 
@@ -117,9 +121,12 @@ namespace
 	{
 		if (a_msg->type == SKSE::MessagingInterface::kDataLoaded) {
 			if (auto* mgr = RE::BSInputDeviceManager::GetSingleton()) {
-				mgr->AddEventSink(&g_sink);
-				logger::info("Input sink registered");
+				mgr->AddEventSink(&g_inputSink);
 			}
+			if (auto* ui = RE::UI::GetSingleton()) {
+				ui->AddEventSink<RE::MenuOpenCloseEvent>(&g_menuSink);
+			}
+			logger::info("Ready: input and menu listeners registered");
 		}
 	}
 }
@@ -128,8 +135,13 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
 	InitLogger();
-	logger::info("InventoryRenamer loading, game runtime {}", a_skse->RuntimeVersion().string("."));
+	logger::info("InventoryRenamer {} loading, game runtime {}", SKSE::PluginDeclaration::GetSingleton()->GetVersion().string("."),
+		a_skse->RuntimeVersion().string("."));
 	Config::Load();
+	if (Config::Get().debug) {
+		spdlog::default_logger()->set_level(spdlog::level::debug);
+		logger::info("Debug logging is on (set Debug = false in InventoryRenamer.ini to turn it off)");
+	}
 	SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
 	return true;
 }

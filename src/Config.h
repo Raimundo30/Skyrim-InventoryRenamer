@@ -11,6 +11,7 @@ namespace Config
 		bool          allowWeapons{ true };
 		bool          allowArmor{ true };  // includes rings, amulets, circlets
 		std::size_t   maxLength{ 64 };
+		bool          debug{ true };  // step-by-step log lines; on while testing
 	};
 
 	void            Load();

@@ -10,6 +10,7 @@
 #include <sstream>
 #include <atomic>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <mutex>
@@ -19,9 +20,13 @@
 #include <unordered_map>
 #include <vector>
 
-// Windows.h (pulled in by spdlog) #defines GetObject -> GetObjectA/W, which breaks calls to RE methods with that name.
+// Windows.h (pulled in by spdlog) #defines some names that clash with CommonLib functions
+// (GetObject -> GetObjectA, PlaySound -> PlaySoundA). Remove those macros.
 #ifdef GetObject
 #	undef GetObject
+#endif
+#ifdef PlaySound
+#	undef PlaySound
 #endif
 
 namespace logger = SKSE::log;
