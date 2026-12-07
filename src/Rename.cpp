@@ -222,7 +222,38 @@ namespace Renamer
 		if (!r) {
 			return std::nullopt;
 		}
-		return Target{ r->obj->GetFormID(), CurrentName(*r) };
+		return Target{ r->obj->GetFormID(), CurrentName(*r), r->xList };
+	}
+
+	namespace
+	{
+		// The stack chosen when the box opened, found again in the player's inventory. The menu row may have
+		// changed (another item highlighted, list refreshed), so the menu is not consulted here.
+		std::optional<Resolved> ResolveTarget(const Target& a_target, std::string& a_error)
+		{
+			auto* obj = RE::TESForm::LookupByID<RE::TESBoundObject>(a_target.formID);
+			auto* real = obj ? FindRealEntry(obj) : nullptr;
+			if (!obj) {
+				a_error = "The item is no longer in your inventory";
+				return std::nullopt;
+			}
+			if (a_target.xList) {
+				bool found = false;
+				if (real && real->extraLists) {
+					for (auto* x : *real->extraLists) {
+						if (x == a_target.xList) {
+							found = true;
+							break;
+						}
+					}
+				}
+				if (!found) {
+					a_error = "The item is no longer in your inventory";
+					return std::nullopt;
+				}
+			}
+			return Resolved{ nullptr, real, obj, a_target.xList };
+		}
 	}
 
 	bool CanRename()
@@ -234,16 +265,13 @@ namespace Renamer
 		return ok;
 	}
 
-	bool Apply(RE::FormID a_formID, std::string a_name, std::string& a_error, std::string& a_note)
+	bool Apply(const Target& a_target, std::string a_name, std::string& a_error, std::string& a_note)
 	{
 		a_name = Sanitize(std::move(a_name), Config::Get().maxLength);
 
-		const auto r = Resolve(a_error);
+		const auto a_formID = a_target.formID;
+		const auto r = ResolveTarget(a_target, a_error);
 		if (!r) {
-			return false;
-		}
-		if (r->obj->GetFormID() != a_formID) {
-			a_error = "Highlighted item changed, nothing renamed";
 			return false;
 		}
 

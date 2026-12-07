@@ -65,10 +65,12 @@ namespace Config
 					s.alt = true;
 				} else if (auto it = KeyTable().find(tok); it != KeyTable().end()) {
 					s.key = it->second;
+					s.keyName = tok;
 					gotKey = true;
 				} else {
 					try {
 						s.key = static_cast<std::uint32_t>(std::stoul(tok, nullptr, 0));
+						s.keyName.clear();
 						gotKey = true;
 					} catch (...) {
 						logger::warn("Config: unrecognised key '{}', keeping default", tok);
@@ -77,6 +79,7 @@ namespace Config
 			}
 			if (gotKey) {
 				g_settings.key = s.key;
+				g_settings.keyName = s.keyName;
 				g_settings.shift = s.shift;
 				g_settings.ctrl = s.ctrl;
 				g_settings.alt = s.alt;
@@ -115,6 +118,15 @@ namespace Config
 				g_settings.allowWeapons = ParseBool(v, g_settings.allowWeapons);
 			} else if (k == "ALLOWARMOR") {
 				g_settings.allowArmor = ParseBool(v, g_settings.allowArmor);
+			} else if (k == "INPUTSTYLE") {
+				const auto u = Upper(v);
+				if (u == "WINDOW") {
+					g_settings.gameInput = false;
+				} else if (u == "GAME") {
+					g_settings.gameInput = true;
+				} else {
+					logger::warn("Config: InputStyle '{}' not recognised (Game or Window), keeping {}", v, g_settings.gameInput ? "Game" : "Window");
+				}
 			} else if (k == "SHOWHINT") {
 				g_settings.showHint = ParseBool(v, g_settings.showHint);
 			} else if (k == "DEBUG") {
@@ -125,7 +137,7 @@ namespace Config
 				} catch (...) {}
 			}
 		}
-		logger::info("Config: key=0x{:X} shift={} ctrl={} alt={} showHint={} debug={}", g_settings.key, g_settings.shift, g_settings.ctrl, g_settings.alt, g_settings.showHint, g_settings.debug);
+		logger::info("Config: key=0x{:X} shift={} ctrl={} alt={} input={} showHint={} debug={}", g_settings.key, g_settings.shift, g_settings.ctrl, g_settings.alt, g_settings.gameInput ? "Game" : "Window", g_settings.showHint, g_settings.debug);
 	}
 
 	const Settings& Get()

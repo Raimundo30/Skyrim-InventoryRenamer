@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "Config.h"
+#include "GamePrompt.h"
 #include "Hint.h"
 #include "MenuDump.h"
 #include "Rename.h"
@@ -31,15 +32,14 @@ namespace
 		}
 
 		g_busy = true;
-		const auto formID = target->formID;
-		TextPrompt::Show(target->currentName, [formID](std::optional<std::string> a_result) {
+		auto done = [t = *target](std::optional<std::string> a_result) {
 			// Back to the game thread before touching any game state.
-			SKSE::GetTaskInterface()->AddTask([formID, a_result = std::move(a_result)]() {
+			SKSE::GetTaskInterface()->AddTask([t, a_result = std::move(a_result)]() {
 				logger::debug("Prompt returned: {}", !a_result ? "cancelled" : (a_result->empty() ? "empty name" : "new name"));
 				if (a_result) {  // an empty name restores the default name
 					std::string err;
 					std::string note;
-					if (!Renamer::Apply(formID, *a_result, err, note)) {
+					if (!Renamer::Apply(t, *a_result, err, note)) {
 						Refuse(err);
 					} else if (!note.empty()) {
 						RE::SendHUDMessage::ShowHUDMessage(note.c_str());
@@ -47,7 +47,12 @@ namespace
 				}
 				g_busy = false;
 			});
-		});
+		};
+		if (Config::Get().gameInput) {
+			GamePrompt::Show(target->currentName, std::move(done));  // falls back to the window box if it can't draw
+		} else {
+			TextPrompt::Show(target->currentName, std::move(done));
+		}
 	}
 
 	class InputSink : public RE::BSTEventSink<RE::InputEvent*>
@@ -63,6 +68,18 @@ namespace
 			for (auto* e = *a_events; e; e = e->next) {
 				auto* btn = e->AsButtonEvent();
 				if (!btn || btn->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
+					continue;
+				}
+				// In-menu box open: Enter / Esc finish it (the menu's own handling of them is blocked by its hook).
+				if (GamePrompt::IsOpen()) {
+					if (btn->IsDown()) {
+						const auto code = btn->GetIDCode();
+						if (code == 0x1C || code == 0x9C) {  // Enter, keypad Enter
+							GamePrompt::Accept();
+						} else if (code == 0x01) {  // Esc
+							GamePrompt::Cancel();
+						}
+					}
 					continue;
 				}
 				if (btn->GetIDCode() != cfg.key || !btn->IsDown()) {
@@ -110,6 +127,9 @@ namespace
 				logger::debug("Inventory closed while the rename box was open: cancelling it");
 				TextPrompt::Cancel();
 			}
+			if (a_event && !a_event->opening && a_event->menuName == RE::InventoryMenu::MENU_NAME && GamePrompt::IsOpen()) {
+				GamePrompt::Abandon();
+			}
 			return RE::BSEventNotifyControl::kContinue;
 		}
 	};
@@ -154,6 +174,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 		spdlog::default_logger()->set_level(spdlog::level::debug);
 		logger::info("Debug logging is on (set Debug = false in InventoryRenamer.ini to turn it off)");
 	}
+	GamePrompt::InstallHook();
 	SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
 	return true;
 }

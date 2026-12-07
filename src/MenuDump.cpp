@@ -87,13 +87,13 @@ namespace MenuDump
 		void Walk(const RE::GFxValue& a_v, const std::string& a_path, int a_depth)
 		{
 			if (g_lines >= kMaxLines) return;
-			const int kMaxDepth = g_maxDepth;  // per-root limit set by Run()
+			const int maxDepth = g_maxDepth;  // per-root limit set by Run()
 
 			if (a_v.IsArray()) {
 				const auto n = a_v.GetArraySize();
 				Line(std::format("{}{} : array[{}]", std::string(a_depth * 2, ' '), a_path, n));
 				// a few elements only: item lists hold hundreds of entries
-				for (std::uint32_t i = 0; i < n && i < 3 && a_depth < kMaxDepth; ++i) {
+				for (std::uint32_t i = 0; i < n && i < 3 && a_depth < maxDepth; ++i) {
 					RE::GFxValue e;
 					if (a_v.GetElement(i, &e)) {
 						Walk(e, std::format("{}[{}]", a_path, i), a_depth + 1);
@@ -113,7 +113,7 @@ namespace MenuDump
 			const auto type = static_cast<std::uint32_t>(a_v.GetType()) & static_cast<std::uint32_t>(RE::GFxValue::ValueType::kValueMask);
 			const bool container = type == static_cast<std::uint32_t>(RE::GFxValue::ValueType::kObject) ||
 			                       type == static_cast<std::uint32_t>(RE::GFxValue::ValueType::kDisplayObject);
-			if (!container || a_depth >= kMaxDepth) return;
+			if (!container || a_depth >= maxDepth) return;
 
 			std::vector<std::pair<std::string, RE::GFxValue>> members;
 			std::size_t                                       total = 0;
