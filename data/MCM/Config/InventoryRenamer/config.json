@@ -1,0 +1,169 @@
+{
+	"$schema": "https://raw.githubusercontent.com/Exit-9B/MCM-Helper/main/docs/config.schema.json",
+	"modName": "InventoryRenamer",
+	"displayName": "Inventory Renamer",
+	"minMcmVersion": 9,
+	"cursorFillMode": "topToBottom",
+	"content": [
+		{
+			"id": "bUsingController:General",
+			"type": "hiddenToggle",
+			"groupControl": 1,
+			"valueOptions": {
+				"sourceType": "ModSettingBool"
+			}
+		},
+		{
+			"text": "Rename key",
+			"type": "header",
+			"groupCondition": {
+				"NOT": 1
+			},
+			"groupBehavior": "skip"
+		},
+		{
+			"id": "iKey:General",
+			"text": "Key",
+			"type": "keymap",
+			"help": "Press this in the inventory to rename the highlighted item. Esc cancels the key prompt.",
+			"ignoreConflicts": true,
+			"valueOptions": {
+				"sourceType": "ModSettingInt"
+			},
+			"groupCondition": {
+				"NOT": 1
+			},
+			"groupBehavior": "skip"
+		},
+		{
+			"id": "bShift:General",
+			"text": "Hold Shift",
+			"type": "toggle",
+			"help": "The key only works while Shift is held.",
+			"valueOptions": {
+				"sourceType": "ModSettingBool"
+			},
+			"groupCondition": {
+				"NOT": 1
+			},
+			"groupBehavior": "skip"
+		},
+		{
+			"id": "bCtrl:General",
+			"text": "Hold Ctrl",
+			"type": "toggle",
+			"help": "The key only works while Ctrl is held.",
+			"valueOptions": {
+				"sourceType": "ModSettingBool"
+			},
+			"groupCondition": {
+				"NOT": 1
+			},
+			"groupBehavior": "skip"
+		},
+		{
+			"id": "bAlt:General",
+			"text": "Hold Alt",
+			"type": "toggle",
+			"help": "The key only works while Alt is held.",
+			"valueOptions": {
+				"sourceType": "ModSettingBool"
+			},
+			"groupCondition": {
+				"NOT": 1
+			},
+			"groupBehavior": "skip"
+		},
+		{
+			"text": "Rename button",
+			"type": "header",
+			"groupCondition": 1,
+			"groupBehavior": "skip"
+		},
+		{
+			"id": "iGamepadKey:General",
+			"text": "Controller button",
+			"type": "keymap",
+			"help": "Press this on the controller to rename the highlighted item. Type the name with a keyboard or Steam's on-screen keyboard; A accepts, B cancels. B cancels the button prompt.",
+			"ignoreConflicts": true,
+			"valueOptions": {
+				"sourceType": "ModSettingInt"
+			},
+			"groupCondition": 1,
+			"groupBehavior": "skip"
+		},
+		{
+			"type": "empty"
+		},
+		{
+			"text": "Rename hint",
+			"type": "header"
+		},
+		{
+			"id": "bShowHint:General",
+			"text": "Show in the inventory",
+			"type": "toggle",
+			"help": "Shows the [key] Rename button in the inventory's bottom bar.",
+			"valueOptions": {
+				"sourceType": "ModSettingBool"
+			}
+		},
+		{
+			"text": "What can be renamed",
+			"type": "header",
+			"position": 1
+		},
+		{
+			"id": "bAllowWeapons:General",
+			"text": "Weapons",
+			"type": "toggle",
+			"valueOptions": {
+				"sourceType": "ModSettingBool"
+			}
+		},
+		{
+			"id": "bAllowArmor:General",
+			"text": "Armour and jewellery",
+			"type": "toggle",
+			"valueOptions": {
+				"sourceType": "ModSettingBool"
+			}
+		},
+		{
+			"type": "empty"
+		},
+		{
+			"text": "Names",
+			"type": "header"
+		},
+		{
+			"id": "iMaxLength:General",
+			"text": "Maximum length",
+			"type": "slider",
+			"help": "Longest name you can type, in characters.",
+			"valueOptions": {
+				"min": 1,
+				"max": 200,
+				"step": 1,
+				"formatString": "{0}",
+				"sourceType": "ModSettingInt"
+			}
+		},
+		{
+			"type": "empty"
+		},
+		{
+			"text": "Troubleshooting",
+			"type": "header"
+		},
+		{
+			"id": "bDebug:General",
+			"text": "Debug log",
+			"type": "toggle",
+			"help": "Writes step-by-step lines to InventoryRenamer.log.",
+			"valueOptions": {
+				"sourceType": "ModSettingBool"
+			}
+		}
+	]
+}

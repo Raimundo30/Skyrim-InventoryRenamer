@@ -129,24 +129,9 @@ namespace Renamer
 			return base ? base : "";
 		}
 
-		// CommonLibSSE-NG cross-runtime builds (SE+AE both enabled) declare BaseExtraList with no members, so
-		// sizeof(RE::ExtraDataList) is smaller than the game's real object and `new RE::ExtraDataList()` lets the
-		// game's constructor write past the end of the allocation (heap corruption -> crash a moment later).
-		// Allocate the real size on the game heap and run the game's own constructor on it.
-		RE::ExtraDataList* NewExtraDataList()
-		{
-			constexpr std::size_t kGameSize = 0x20;  // AE 1.6.629+: vtable, data, presence, lock (SE needs 0x18)
-			logger::debug("NewExtraDataList: C++ sizeof={:#x}, allocating {:#x}", sizeof(RE::ExtraDataList), kGameSize);
-			void* mem = RE::malloc(kGameSize);
-			if (!mem) {
-				return nullptr;
-			}
-			std::memset(mem, 0, kGameSize);
-			auto* xl = static_cast<RE::ExtraDataList*>(mem);
-			REL::Relocation<void(RE::ExtraDataList*)> ctor{ RELOCATION_ID(11437, 11583) };  // same as ExtraDataList()
-			ctor(xl);
-			return xl;
-		}
+		// CommonLibSSE-NG before v19 made ExtraDataList too small in SE+AE builds (0xC instead of 0x20), so the
+		// game's constructor wrote past the allocation. v19 fixed it; this keeps it from coming back unnoticed.
+		static_assert(sizeof(RE::ExtraDataList) >= 0x20, "ExtraDataList smaller than the game's (AE 0x20)");
 
 		// The menu's row (item->data.objDesc) is the menu's own copy of the inventory entry: it shares the
 		// ExtraDataList objects with the player's real entry, but not the list that holds them. So a new extra
@@ -352,7 +337,7 @@ namespace Renamer
 				a_error = "This item can't be renamed right now";
 				return false;
 			}
-			auto* xl = NewExtraDataList();  // not `new RE::ExtraDataList()`: see NewExtraDataList
+			auto* xl = new RE::ExtraDataList();  // game heap (TES_HEAP_REDEFINE_NEW), game constructor
 			if (!xl) {
 				a_error = "Out of memory, nothing renamed";
 				return false;

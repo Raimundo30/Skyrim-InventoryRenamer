@@ -40,9 +40,92 @@ namespace Config
 			return t;
 		}
 
-		void ParseHotkey(const std::string& a_value)
+		struct Pad
 		{
-			Settings s = g_settings;
+			const char*   name;  // as written in the ini
+			std::uint32_t xinput;
+			std::uint32_t code;  // SKSE
+			const char*   art;  // suffix of the vanilla art names (360_xxx / PS3_xxx)
+		};
+		constexpr Pad kPads[] = {
+			{ "DPADUP", 0x0001, 266, nullptr },
+			{ "DPADDOWN", 0x0002, 267, nullptr },
+			{ "DPADLEFT", 0x0004, 268, nullptr },
+			{ "DPADRIGHT", 0x0008, 269, nullptr },
+			{ "START", 0x0010, 270, "Start" },
+			{ "BACK", 0x0020, 271, "Back" },
+			{ "LS", 0x0040, 272, "L3" },  // stick clicks
+			{ "RS", 0x0080, 273, "R3" },
+			{ "LB", 0x0100, 274, "LB" },
+			{ "RB", 0x0200, 275, "RB" },
+			{ "A", 0x1000, 276, "A" },
+			{ "B", 0x2000, 277, "B" },
+			{ "X", 0x4000, 278, "X" },
+			{ "Y", 0x8000, 279, "Y" },
+			{ "LT", 0x0009, 280, "LT" },
+			{ "RT", 0x000A, 281, "RT" },
+		};
+
+		std::vector<std::string>                     g_warnings;  // rejected MCM bindings, shown in game after the Journal closes
+		std::unordered_map<std::string, long> g_lastRaw;   // last value seen per MCM key: warn once per new value
+
+		bool IsNew(const std::string& a_key, long a_value)
+		{
+			const auto it = g_lastRaw.find(a_key);
+			const bool changed = it == g_lastRaw.end() || it->second != a_value;
+			g_lastRaw[a_key] = a_value;
+			return changed;
+		}
+
+		std::string PadName(std::uint32_t a_code)
+		{
+			for (const auto& p : kPads) {
+				if (p.code == a_code) return p.name;
+			}
+			return "none";
+		}
+
+		void ParseGamepad(Settings& s, const std::string& a_value)
+		{
+			const auto u = Upper(Trim(a_value));
+			if (u.empty() || u == "NONE" || u == "OFF" || u == "0") {
+				s.gamepadButton = 0;
+				return;
+			}
+			std::uint32_t code = 0;
+			for (const auto& p : kPads) {
+				if (u == p.name || (u == "L3" && p.code == 272) || (u == "R3" && p.code == 273)) {
+					code = p.code;
+				}
+			}
+			if (!code) {
+				try {
+					const auto n = static_cast<std::uint32_t>(std::stoul(u, nullptr, 0));
+					if (n >= 266 && n <= 281) code = n;
+				} catch (...) {}
+			}
+			if (code == 276 || code == 277) {  // A / B accept and cancel the rename box (as in the MCM)
+				logger::warn("Config: GamepadButton '{}' can't be used (it accepts / cancels the rename box), keeping {}", a_value, PadName(s.gamepadButton));
+				return;
+			}
+			if (code) {
+				s.gamepadButton = code;
+				return;
+			}
+			logger::warn("Config: GamepadButton '{}' not recognised, keeping {}", a_value, PadName(s.gamepadButton));
+		}
+
+		std::string NameForKey(std::uint32_t a_key)
+		{
+			for (const auto& [name, code] : KeyTable()) {
+				if (code == a_key) return name;
+			}
+			return {};
+		}
+
+		void ParseHotkey(Settings& a_out, const std::string& a_value)
+		{
+			Settings s = a_out;
 			s.shift = s.ctrl = s.alt = false;
 
 			std::vector<std::string> tokens;
@@ -70,7 +153,7 @@ namespace Config
 				} else {
 					try {
 						s.key = static_cast<std::uint32_t>(std::stoul(tok, nullptr, 0));
-						s.keyName.clear();
+						s.keyName = NameForKey(s.key);
 						gotKey = true;
 					} catch (...) {
 						logger::warn("Config: unrecognised key '{}', keeping default", tok);
@@ -78,11 +161,11 @@ namespace Config
 				}
 			}
 			if (gotKey) {
-				g_settings.key = s.key;
-				g_settings.keyName = s.keyName;
-				g_settings.shift = s.shift;
-				g_settings.ctrl = s.ctrl;
-				g_settings.alt = s.alt;
+				a_out.key = s.key;
+				a_out.keyName = s.keyName;
+				a_out.shift = s.shift;
+				a_out.ctrl = s.ctrl;
+				a_out.alt = s.alt;
 			}
 		}
 
@@ -93,55 +176,168 @@ namespace Config
 			if (u == "0" || u == "FALSE" || u == "NO") return false;
 			return a_default;
 		}
+
+		std::optional<long> ParseInt(const std::string& v)
+		{
+			try {
+				return std::stol(v, nullptr, 0);
+			} catch (...) {
+				return std::nullopt;
+			}
+		}
+
+		// One "key = value" line. Handles both our ini's names and MCM Helper's (iKey, bShift... in [General]).
+		void Apply(Settings& s, const std::string& k, const std::string& v)
+		{
+			if (k == "KEY") {
+				ParseHotkey(s, v);
+			} else if (k == "IKEY") {
+				// The MCM's binding dialog has no cancel: Esc or a controller button pressed to get out of it gets
+				// bound. Those keep the previous key (-1, unbound, too).
+				if (auto n = ParseInt(v); n && *n > 0) {
+					if (*n == 1 || *n >= 256) {
+						if (IsNew(k, *n)) g_warnings.push_back(std::format("{} can't be the rename key; keeping {}", *n == 1 ? "Esc" : (*n >= 266 ? "A controller button" : "A mouse button"),
+							s.keyName.empty() ? std::format("key {}", s.key) : s.keyName));
+					} else {
+						s.key = static_cast<std::uint32_t>(*n);
+						s.keyName = NameForKey(s.key);
+					}
+				}
+			} else if (k == "GAMEPADBUTTON") {
+				ParseGamepad(s, v);
+			} else if (k == "IGAMEPADKEY") {
+				// A and B accept / cancel the rename box (and equip / leave the menu): not allowed. Keyboard keys
+				// (Esc pressed to get out of the dialog) keep the previous button.
+				if (auto n = ParseInt(v); n && *n != static_cast<long>(s.gamepadButton)) {
+					if (*n < 0) {
+						s.gamepadButton = 0;  // cleared in the MCM
+					} else if (*n >= 266 && *n <= 281 && *n != 276 && *n != 277) {
+						s.gamepadButton = static_cast<std::uint32_t>(*n);
+					} else {
+						const auto keep = PadName(s.gamepadButton);
+						if (IsNew(k, *n)) g_warnings.push_back(std::format("{} can't be the controller rename button; keeping {}",
+							*n == 276 ? "A" : *n == 277 ? "B" : "A keyboard key", keep));
+					}
+				}
+			} else if (k == "BSHIFT") {
+				s.shift = ParseBool(v, s.shift);
+			} else if (k == "BCTRL") {
+				s.ctrl = ParseBool(v, s.ctrl);
+			} else if (k == "BALT") {
+				s.alt = ParseBool(v, s.alt);
+			} else if (k == "ALLOWWEAPONS" || k == "BALLOWWEAPONS") {
+				s.allowWeapons = ParseBool(v, s.allowWeapons);
+			} else if (k == "ALLOWARMOR" || k == "BALLOWARMOR") {
+				s.allowArmor = ParseBool(v, s.allowArmor);
+			} else if (k == "INPUTSTYLE") {  // not shipped or in the MCM: add InputStyle = Window by hand for the Win32 box
+				const auto u = Upper(v);
+				if (u == "WINDOW") {
+					s.gameInput = false;
+				} else if (u == "GAME") {
+					s.gameInput = true;
+				} else {
+					logger::warn("Config: InputStyle '{}' not recognised (Game or Window), keeping {}", v, s.gameInput ? "Game" : "Window");
+				}
+			} else if (k == "SHOWHINT" || k == "BSHOWHINT") {
+				s.showHint = ParseBool(v, s.showHint);
+			} else if (k == "DEBUG" || k == "BDEBUG") {
+				s.debug = ParseBool(v, s.debug);
+			} else if (k == "MAXLENGTH" || k == "IMAXLENGTH") {
+				if (auto n = ParseInt(v); n && *n > 0) {
+					s.maxLength = std::clamp<std::size_t>(static_cast<std::size_t>(*n), 1, 200);
+				}
+			}
+		}
+
+		bool ReadFile(Settings& s, const std::filesystem::path& a_path)
+		{
+			std::ifstream in(a_path);
+			if (!in) {
+				return false;
+			}
+			for (std::string line; std::getline(in, line);) {
+				line = Trim(line);
+				if (line.empty() || line[0] == ';' || line[0] == '#' || line[0] == '[') continue;
+				const auto eq = line.find('=');
+				if (eq == std::string::npos) continue;
+				Apply(s, Upper(Trim(line.substr(0, eq))), Trim(line.substr(eq + 1)));
+			}
+			return true;
+		}
+	}
+
+	namespace
+	{
+		bool g_dataLoaded = false;
+
+		// The MCM page needs SkyUI (MCM Helper runs inside its menu) and our esp. Without them nobody can change
+		// the MCM's saved values, so a file left over from an earlier setup must not override the plugin's ini.
+		bool McmActive()
+		{
+			auto* data = g_dataLoaded ? RE::TESDataHandler::GetSingleton() : nullptr;
+			return data && data->LookupModByName("SkyUI_SE.esp") && data->LookupModByName("InventoryRenamer.esp");
+		}
+	}
+
+	void OnDataLoaded()
+	{
+		g_dataLoaded = true;
+		Load();
 	}
 
 	void Load()
 	{
-		const std::filesystem::path path{ "Data/SKSE/Plugins/InventoryRenamer.ini" };
-		std::ifstream               in(path);
-		if (!in) {
-			logger::info("Config: {} not found, using defaults (F2)", path.string());
-			return;
-		}
+		const std::filesystem::path iniPath{ "Data/SKSE/Plugins/InventoryRenamer.ini" };
+		const std::filesystem::path mcmPath{ "Data/MCM/Settings/InventoryRenamer.ini" };  // written by MCM Helper
 
-		for (std::string line; std::getline(in, line);) {
-			line = Trim(line);
-			if (line.empty() || line[0] == ';' || line[0] == '#' || line[0] == '[') continue;
-			const auto eq = line.find('=');
-			if (eq == std::string::npos) continue;
-			const auto k = Upper(Trim(line.substr(0, eq)));
-			const auto v = Trim(line.substr(eq + 1));
-
-			if (k == "KEY") {
-				ParseHotkey(v);
-			} else if (k == "ALLOWWEAPONS") {
-				g_settings.allowWeapons = ParseBool(v, g_settings.allowWeapons);
-			} else if (k == "ALLOWARMOR") {
-				g_settings.allowArmor = ParseBool(v, g_settings.allowArmor);
-			} else if (k == "INPUTSTYLE") {
-				const auto u = Upper(v);
-				if (u == "WINDOW") {
-					g_settings.gameInput = false;
-				} else if (u == "GAME") {
-					g_settings.gameInput = true;
-				} else {
-					logger::warn("Config: InputStyle '{}' not recognised (Game or Window), keeping {}", v, g_settings.gameInput ? "Game" : "Window");
-				}
-			} else if (k == "SHOWHINT") {
-				g_settings.showHint = ParseBool(v, g_settings.showHint);
-			} else if (k == "DEBUG") {
-				g_settings.debug = ParseBool(v, g_settings.debug);
-			} else if (k == "MAXLENGTH") {
-				try {
-					g_settings.maxLength = std::clamp<std::size_t>(std::stoul(v), 1, 200);
-				} catch (...) {}
-			}
+		g_warnings.clear();
+		Settings s;  // defaults, then the plugin's ini, then the MCM's saved values (only when the MCM can run)
+		if (!ReadFile(s, iniPath)) {
+			logger::info("Config: {} not found, using defaults (F2)", iniPath.string());
 		}
-		logger::info("Config: key=0x{:X} shift={} ctrl={} alt={} input={} showHint={} debug={}", g_settings.key, g_settings.shift, g_settings.ctrl, g_settings.alt, g_settings.gameInput ? "Game" : "Window", g_settings.showHint, g_settings.debug);
+		const bool mcm = McmActive() && ReadFile(s, mcmPath);
+		if (!McmActive() && g_dataLoaded && std::filesystem::exists(mcmPath)) {
+			logger::info("Config: SkyUI or InventoryRenamer.esp not loaded, MCM settings ignored (the ini rules)");
+		}
+		g_settings = std::move(s);
+
+		logger::info("Config{}: key=0x{:X} ({}) shift={} ctrl={} alt={} input={} showHint={} maxLength={} weapons={} armor={} debug={} gamepad={}",
+			mcm ? " (+MCM)" : "", g_settings.key, g_settings.keyName.empty() ? "no name" : g_settings.keyName, g_settings.shift, g_settings.ctrl,
+			g_settings.alt, g_settings.gameInput ? "Game" : "Window", g_settings.showHint, g_settings.maxLength, g_settings.allowWeapons,
+			g_settings.allowArmor, g_settings.debug, g_settings.gamepadButton);
+	}
+
+	std::vector<std::string> TakeWarnings()
+	{
+		return std::exchange(g_warnings, {});
 	}
 
 	const Settings& Get()
 	{
 		return g_settings;
+	}
+
+	std::uint32_t GamepadCode(std::uint32_t a_xinputId)
+	{
+		for (const auto& p : kPads) {
+			if (p.xinput == a_xinputId) return p.code;
+		}
+		return 0;
+	}
+
+	std::uint32_t GamepadMask(std::uint32_t a_code)
+	{
+		for (const auto& p : kPads) {
+			if (p.code == a_code) return p.xinput;
+		}
+		return 0;
+	}
+
+	const char* GamepadArtSuffix(std::uint32_t a_code)
+	{
+		for (const auto& p : kPads) {
+			if (p.code == a_code) return p.art;
+		}
+		return nullptr;
 	}
 }
