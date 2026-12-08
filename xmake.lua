@@ -5,7 +5,7 @@ set_xmakever("3.0.0")
 
 -- set project
 set_project("InventoryRenamer")
-set_version("0.2.0")
+set_version("1.2.0")
 set_license("MIT")
 set_languages("c++23")
 set_optimize("faster")
