@@ -1,67 +1,61 @@
-# InventoryRenamer v0.2
+# Inventory Renamer
 
-SKSE plugin for Skyrim SE/AE (tested on runtime 1.7.104, CommonLibSSE-NG v16.12.0).
-Press a key in the Inventory to rename the highlighted weapon, armor piece or jewelry.
-The name is stored on that item's own entry (the same name data the enchanting table uses), so it is
-saved with your game, has no limit on how many items you rename, and doesn't touch other items of the same type.
+SKSE plugin for Skyrim Special Edition: rename the highlighted weapon, armour piece or jewellery in the
+inventory with a hotkey (F2) or a controller button (left stick click). Works with SkyUI and the vanilla
+inventory, on keyboard and controller. Download: Nexus Mods (Skyrim Special Edition).
 
-## Status
-- Works in-game on 1.7.104 without SkyUI: finding the highlighted item, storing the name and refreshing the list
-  were all confirmed by the 2026-11-30 test log.
-- Not yet tested: SkyUI, save/load persistence, tempered items, the v0.2 changes below.
-- One unexplained crash in the 2026-11-30 test; v0.2 logs every step so the next one can be traced.
+- In-game rename box over the inventory; Enter / A saves, Esc / B cancels. An empty name (or the item's
+  original name) restores the original.
+- "Rename" hint in the inventory's bottom bar. In the vanilla UI, buttons the game has no icon for
+  (D-pad, stick clicks, Start, Back) are drawn with the game's controller-button font.
+- On a pile of identical items one copy is split off and named; an item that is already unique
+  (equipped, tempered, enchanted, favourited) is renamed in place. Names use the game's own name data
+  (as the enchanting table does) and are saved with the game.
+- Optional MCM page (SkyUI + MCM Helper); otherwise settings are in `SKSE/Plugins/InventoryRenamer.ini`.
+- Quest items, and items whose name a quest sets, can't be renamed.
+
+Tested on runtime 1.7.104.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/` | The plugin (`main.cpp` input and menus, `Rename.cpp` the rename itself, `Hint.cpp` bottom-bar hint, `GamePrompt.cpp` in-game box, `TextPrompt.cpp` Win32 fallback box, `Config.cpp` settings). |
+| `data/SKSE/Plugins/InventoryRenamer.ini` | Shipped settings, with every option documented. |
+| `data/InventoryRenamer.esp`, `data/MCM/` | Optional MCM page (light plugin with the MCM Helper quest, and its `config.json`). |
+| `tools/` | The xEdit script that built the esp. |
+| `docs/` | Nexus page text. |
 
 ## Build
-Own project folder, e.g. `C:\Dev\InventoryRenamer` (separate from the Disenchanter).
-`xmake.lua` expects the shared CommonLibSSE-NG at `C:\Dev\lib\commonlibsse-ng` (`includes("../lib/commonlibsse-ng")`).
-Run `xmake`, which builds `build\windows\x64\releasedbg\InventoryRenamer.dll`.
 
-## Install (Vortex)
-Zip this layout and use Vortex "Install From File", then Deploy:
+Requirements: Visual Studio with MSVC (C++23), [xmake](https://xmake.io), and
+[CommonLibSSE-NG](https://github.com/alandtse/CommonLibSSE-NG) v19.0.0 extracted next to this folder as
+`../Skyrim-lib/commonlibsse-ng-v19.0.0` (the path `xmake.lua` includes).
+
 ```
-SKSE/Plugins/InventoryRenamer.dll
-SKSE/Plugins/InventoryRenamer.ini
+xmake
 ```
-For later rebuilds, replace the DLL in the mod's staging folder and redeploy.
-Log: `Documents\My Games\Skyrim Special Edition\SKSE\InventoryRenamer.log`.
 
-## Settings (InventoryRenamer.ini)
-- `Key`: hotkey, e.g. `F2`, `Y`, `Shift+F2`, `Ctrl+R`, or a DirectInput scancode like `0x3C`.
-- `AllowWeapons`, `AllowArmor`: which item types can be renamed.
-- `MaxLength`: maximum name length.
-- `Debug`: step-by-step log lines. Leave on while testing.
+The DLL is written to `build/windows/x64/releasedbg/InventoryRenamer.dll`. The first build downloads
+CommonLibSSE-NG's dependencies and takes a while.
 
-## How it behaves
-- Hotkey: opens a small "Rename item" box pre-filled with the current name. Enter saves, Esc cancels.
-- Clicking back into the game or Alt+Tab cancels the box instead of leaving it open in the background.
-- Hotkey again while a box is open brings that box back to the front.
-- Closing the Inventory while the box is open cancels it.
-- Refused actions (wrong item type, quest item, nothing highlighted) play the menu "cancel" sound.
-  The reason also appears as a notification after you close the menu, and in the log.
-- A row of several identical items that share one entry (e.g. two copies favorited together) is renamed as a group;
-  you get a notification saying so. A plain row of identical items renames only one copy.
+## Release package
 
-## Test checklist
-1. Log shows the version, the runtime and "Ready: input and menu listeners registered".
-2. Rename a weapon, then a second, different weapon, several times in a row. Each rename should work.
-3. While the box is open, click the game window: the box should cancel, and the log should say "lost focus".
-4. Press the hotkey on a potion: you should hear the cancel sound.
-5. Rename, save, reload: the name should still be there.
-6. A tempered item ("Steel Sword (Fine)"): the box should show the name without the suffix, and the suffix should
-   appear exactly once after renaming, also after save/load.
-7. A plain item with several copies (e.g. 3 iron daggers): only one copy gets the new name, and the count stays at 3.
-8. With SkyUI on: repeat 2 and 5.
+The Nexus zip has a FOMOD installer: `00 Core` (the DLL and ini, always installed) and `01 MCM` (the esp
+and `MCM/Config`, optional), plus `LICENSE`, `EXCEPTIONS.md` and `THIRD-PARTY-NOTICES.md`.
 
-## Known limits
-- Inventory menu only (no containers or barter yet).
-- An empty name means cancel. There is no "restore original name", because that would also wipe names given at the enchanting table.
-- The box is a Windows window, not part of the game's UI. In exclusive fullscreen it may stay hidden behind the game;
-  use borderless window (the log warns when the box can't take the focus).
-- Names use your Windows ANSI code page characters, so the game's font limits apply.
+## Licence
 
-## Changelog
-- 0.2.0: the rename box is owned by the game window, cancels when it loses focus, comes back when the hotkey is pressed
-  again, and closes with the Inventory. Modifier keys are read live, which fixes the hotkey dying after Alt+Tab.
-  Refusals play a sound. Quest items are refused, quest-locked names report an error instead of claiming success,
-  and renaming a shared stack is announced. `Debug` INI option added.
-- 0.1.x: first working build on 1.7.104.
+Inventory Renamer is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version, with the additional permissions in `EXCEPTIONS.md`
+(the same Modding Exception and Linking Exception CommonLibSSE-NG uses, so the plugin may be linked with
+Skyrim, SKSE and Windows). See `LICENSE`.
+
+It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+The DLL statically links CommonLibSSE-NG (GPL-3.0-or-later with those exceptions) and other libraries
+listed in `THIRD-PARTY-NOTICES.md`.
+
+Developed with the help of an AI assistant (Claude), which wrote much of the code.

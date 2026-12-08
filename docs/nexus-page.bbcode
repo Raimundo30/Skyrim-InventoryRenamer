@@ -1,0 +1,82 @@
+[size=4][b]Description[/b][/size]
+Give your gear a name of its own. Highlight a weapon, a piece of armour or jewellery in your inventory, press [b]F2[/b] (or [b]left stick click[/b] on a controller), type a name, done.
+
+Works with [b]SkyUI[/b] and with the [b]vanilla inventory[/b], on keyboard and controller. Names are saved with your game and use the same name data as the enchanting table.
+
+[b]Open source:[/b] Inventory Renamer is free software under the [url=https://www.gnu.org/licenses/gpl-3.0.html]GNU GPL v3.0 or later[/url] (with the same modding exception as CommonLibSSE-NG). Source code: [url=REPO_URL]REPO_URL[/url]
+
+Developed with the help of an AI assistant (Claude), which wrote much of the code and drafted this page. Tested in-game by me.
+
+[size=4][b]Installation instructions[/b][/size]
+Install with a mod manager (Vortex, MO2). The installer has two parts:
+[list]
+[*][b]Core[/b] (always installed): the SKSE plugin and its ini.
+[*][b]MCM page[/b] (optional): a small light plugin (ESL-flagged, uses no load-order slot) and the MCM Helper config. Recommended when SkyUI and MCM Helper are active.
+[/list]
+[b]How to use[/b]
+[list=1]
+[*]Open the inventory and highlight a weapon, armour piece, ring, amulet or circlet.
+[*]Press [b]F2[/b] (keyboard) or [b]left stick click[/b] (controller).
+[*]Type the new name. [b]Enter / A[/b] saves, [b]Esc / B[/b] cancels.
+[/list]
+To remove a name, open the box, clear it and save (or type the item's original name).
+
+[b]Settings[/b]
+With SkyUI: Mod Configuration > Inventory Renamer. Changes apply when you close the menu.
+Without SkyUI: edit [b]Data\SKSE\Plugins\InventoryRenamer.ini[/b]. It is re-read every time you close the main menu, so no restart is needed.
+[code]
+Key = F2                  ; F2, Y, Shift+F2, Ctrl+R, Alt+N...
+GamepadButton = LS        ; LS, RS, LB, RB, LT, RT, X, Y, Start, Back, DPadUp/Down/Left/Right, None
+AllowWeapons = true
+AllowArmor = true         ; includes rings, amulets and circlets
+ShowHint = true           ; the "Rename" button in the bottom bar
+MaxLength = 64
+Debug = false
+[/code]
+The ini lists every controller button and what it normally does in the inventory. When SkyUI and the MCM page are active, the MCM's values take priority over the ini.
+
+[size=4][b]Main features[/b][/size]
+[list]
+[*][b]Rename in place:[/b] an in-game text box opens over the inventory, filled with the current name.
+[*][b]Keyboard or controller:[/b] a rebindable hotkey, with optional Shift / Ctrl / Alt, and a rebindable controller button. Type the name with a keyboard or Steam's on-screen keyboard.
+[*][b]Bottom-bar hint:[/b] a "Rename" button with the right key or button icon appears in the inventory's bottom bar, only on items that can be renamed. In vanilla it is drawn in the game's own style, including buttons the vanilla inventory has no icon for (D-pad, stick clicks, Start, Back).
+[*][b]Only the item you pick:[/b] on a pile of identical items, one copy is split off and named; the others keep their name. An item that is already unique (equipped, tempered, enchanted, favourited) is renamed where it is.
+[*][b]Back to the original:[/b] clear the name, or type the original name, and the item goes back to normal and stacks again.
+[*][b]Optional MCM page[/b] (SkyUI + MCM Helper). It shows the keyboard options or the controller button, whichever you are using.
+[/list]
+[b]Controller notes[/b]
+[list]
+[*]The controller button is used when the game's [i]Gamepad[/i] option is on (Settings > Controls).
+[*]The rename button only takes over while an item that can be renamed is highlighted; on anything else it does its usual job.
+[*]The default, left stick click, is free in the vanilla inventory. In SkyUI it normally flips the sort order; that still works on items that can't be renamed.
+[*]A and B can't be the rename button: they save and cancel the box. D-pad buttons work but aren't recommended, since they also move through the list.
+[/list]
+[b]What can't be renamed[/b]
+[list]
+[*]Quest items, and items whose name a quest sets.
+[*]Other item types (potions, books, ingredients, misc items...).
+[/list]
+[b]Troubleshooting[/b]
+Set [b]Debug = true[/b] (ini) or turn on [b]Debug log[/b] (MCM), reproduce the problem, and attach this file to a bug report:
+[code]Documents\My Games\Skyrim Special Edition\SKSE\InventoryRenamer.log[/code]
+
+[size=4][b]Requirements[/b][/size]
+[list]
+[*][url=https://www.nexusmods.com/skyrimspecialedition/mods/30379]SKSE64[/url]
+[*][url=https://www.nexusmods.com/skyrimspecialedition/mods/32444]Address Library for SKSE Plugins[/url]
+[/list]
+[b]Optional[/b]
+[list]
+[*][url=https://www.nexusmods.com/skyrimspecialedition/mods/12604]SkyUI[/url] and [url=https://www.nexusmods.com/skyrimspecialedition/mods/53000]MCM Helper[/url], for the settings page. Without them, use the ini.
+[/list]
+Tested on Skyrim Special Edition [b]1.7.104[/b]. Other versions are untested. Not for Skyrim VR.
+SkyUI and the vanilla inventory are both supported; other inventory UI replacers are untested. No edits to game records; the optional esp only holds the MCM page.
+
+[size=4][b]Shout outs[/b][/size]
+[list]
+[*]The [url=https://www.nexusmods.com/skyrimspecialedition/mods/30379]SKSE[/url] team, for making plugins like this possible.
+[*][url=https://github.com/alandtse/CommonLibSSE-NG]CommonLibSSE-NG[/url] by alandtse and contributors, based on Ryan McKenzie's CommonLibSSE: the library this plugin is built on.
+[*]meh321, for [url=https://www.nexusmods.com/skyrimspecialedition/mods/32444]Address Library for SKSE Plugins[/url].
+[*]The [url=https://www.nexusmods.com/skyrimspecialedition/mods/12604]SkyUI[/url] team, and Exit-9B for [url=https://www.nexusmods.com/skyrimspecialedition/mods/53000]MCM Helper[/url].
+[*]The [url=https://www.nexusmods.com/skyrimspecialedition/mods/164]xEdit[/url] team, used to build the MCM plugin.
+[/list]
