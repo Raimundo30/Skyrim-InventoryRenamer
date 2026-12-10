@@ -15,25 +15,17 @@
 		},
 		{
 			"text": "Rename key",
-			"type": "header",
-			"groupCondition": {
-				"NOT": 1
-			},
-			"groupBehavior": "skip"
+			"type": "header"
 		},
 		{
 			"id": "iKey:General",
 			"text": "Key",
 			"type": "keymap",
-			"help": "Press this in the inventory to rename the highlighted item. Esc cancels the key prompt.",
+			"help": "Press this in the inventory to rename the highlighted item. Esc or B cancels the key prompt.",
 			"ignoreConflicts": true,
 			"valueOptions": {
 				"sourceType": "ModSettingInt"
-			},
-			"groupCondition": {
-				"NOT": 1
-			},
-			"groupBehavior": "skip"
+			}
 		},
 		{
 			"id": "bShift:General",
@@ -42,11 +34,7 @@
 			"help": "The key only works while Shift is held.",
 			"valueOptions": {
 				"sourceType": "ModSettingBool"
-			},
-			"groupCondition": {
-				"NOT": 1
-			},
-			"groupBehavior": "skip"
+			}
 		},
 		{
 			"id": "bCtrl:General",
@@ -55,11 +43,7 @@
 			"help": "The key only works while Ctrl is held.",
 			"valueOptions": {
 				"sourceType": "ModSettingBool"
-			},
-			"groupCondition": {
-				"NOT": 1
-			},
-			"groupBehavior": "skip"
+			}
 		},
 		{
 			"id": "bAlt:General",
@@ -68,11 +52,7 @@
 			"help": "The key only works while Alt is held.",
 			"valueOptions": {
 				"sourceType": "ModSettingBool"
-			},
-			"groupCondition": {
-				"NOT": 1
-			},
-			"groupBehavior": "skip"
+			}
 		},
 		{
 			"text": "Rename button",
@@ -84,7 +64,7 @@
 			"id": "iGamepadKey:General",
 			"text": "Controller button",
 			"type": "keymap",
-			"help": "Press this on the controller to rename the highlighted item. Type the name with a keyboard or Steam's on-screen keyboard; A accepts, B cancels. B cancels the button prompt.",
+			"help": "Press this on the controller to rename the highlighted item. Type the name with a keyboard or Steam's on-screen keyboard; A accepts, B cancels. Esc or B cancels the button prompt.",
 			"ignoreConflicts": true,
 			"valueOptions": {
 				"sourceType": "ModSettingInt"

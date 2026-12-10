@@ -12,8 +12,9 @@ namespace GamePrompt
 		constexpr const char* kFieldPath = "_root.IR_RenameBox.field";
 		constexpr const char* kFont = "$EverywhereMediumFont";
 
-		// Stage is 1280 x 720 in both inventory UIs (from the menu dumps).
-		constexpr double kStageW = 1280.0;
+		// Box size and its distance from the top of the screen, in units of a 720-high screen (the default
+		// SkyUI / vanilla layout, where the stage is 1280 x 720). Scaled to the menu's real visible area.
+		constexpr double kRefH = 720.0;
 		constexpr double kBoxW = 520.0;
 		constexpr double kBoxH = 100.0;
 		constexpr double kBoxY = 250.0;
@@ -94,6 +95,50 @@ namespace GamePrompt
 			Call(a_field, "setTextFormat", { fmt });
 		}
 
+		// Stage point -> _root's own coordinates (layouts like Dear Diary or "show player" mods move or scale _root).
+		std::pair<double, double> ToRoot(RE::GFxMovie* a_movie, RE::GFxValue& a_root, double a_x, double a_y)
+		{
+			RE::GFxValue pt;
+			a_movie->CreateObject(&pt);
+			pt.SetMember("x", RE::GFxValue(a_x));
+			pt.SetMember("y", RE::GFxValue(a_y));
+			Call(a_root, "globalToLocal", { pt });
+			RE::GFxValue x, y;
+			if (pt.GetMember("x", &x) && x.IsNumber() && pt.GetMember("y", &y) && y.IsNumber()) {
+				return { x.GetNumber(), y.GetNumber() };
+			}
+			return { a_x, a_y };
+		}
+
+		// Places the box centred on the part of the menu that is actually on screen, at the same on-screen size
+		// whatever the menu's layout. The old fixed x (centre of a 1280-wide stage) put it half off-screen with
+		// inventory replacers that use another stage size or origin.
+		void Place(RE::GFxMovieView* a_movie, RE::GFxValue& a_root, RE::GFxValue& a_box)
+		{
+			auto vis = a_movie->GetVisibleFrameRect();
+			double left = vis.left, top = vis.top, right = vis.right, bottom = vis.bottom;
+			// The visible rect should be in stage pixels; if it is in twips (20 per pixel), convert it.
+			if (auto* def = a_movie->GetMovieDef(); def && def->GetWidth() > 0.0f && (right - left) > def->GetWidth() * 10.0) {
+				left /= 20.0, top /= 20.0, right /= 20.0, bottom /= 20.0;
+			}
+			if (right - left <= 1.0 || bottom - top <= 1.0) {  // nothing usable: the default layout
+				left = 0.0, top = 0.0, right = 1280.0, bottom = kRefH;
+			}
+			const double cx = (left + right) / 2.0;
+			const auto [lx, ly] = ToRoot(a_movie, a_root, cx, top);
+			const auto [lx2, ly2] = ToRoot(a_movie, a_root, cx, bottom);
+			double scale = (ly2 - ly) / kRefH;
+			if (!(scale > 0.05 && scale < 20.0)) {
+				scale = 1.0;
+			}
+			a_box.SetMember("_xscale", RE::GFxValue(scale * 100.0));
+			a_box.SetMember("_yscale", RE::GFxValue(scale * 100.0));
+			a_box.SetMember("_x", RE::GFxValue(lx - kBoxW * scale / 2.0));
+			a_box.SetMember("_y", RE::GFxValue(ly + kBoxY * scale));
+			logger::debug("Rename box (game): visible {:.0f},{:.0f}-{:.0f},{:.0f}, root top-centre {:.0f},{:.0f}, scale {:.3f}",
+				left, top, right, bottom, lx, ly, scale);
+		}
+
 		// Builds the box on _root and gives it the keyboard. False if anything essential is missing.
 		bool Build(const std::string& a_initial)
 		{
@@ -118,8 +163,7 @@ namespace GamePrompt
 				logger::info("Rename box (game): could not create the box clip");
 				return false;
 			}
-			box.SetMember("_x", RE::GFxValue((kStageW - kBoxW) / 2.0));
-			box.SetMember("_y", RE::GFxValue(kBoxY));
+			Place(movie, root, box);
 
 			// Panel: dark, slightly see-through, thin grey frame; a line under the text like the game's fields.
 			Call(box, "lineStyle", { RE::GFxValue(2.0), RE::GFxValue(static_cast<double>(0x7F7F7F)), RE::GFxValue(100.0) });

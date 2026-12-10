@@ -222,23 +222,30 @@ namespace
 			return Renamer::CanRename();
 		}
 
-		// ---- MCM key binding on our page: Esc / B cancel.
+		// ---- MCM key binding on our page: Esc / B cancel, wrong device refused.
 		// SkyUI's "press a key" dialog (SKSE remap mode) binds whatever comes next, Esc and B included. While it waits
-		// on one of our options, an Esc or B press is turned into a press of the key the option already has, so the
-		// binding stays as it was. Other mods' pages are not touched.
+		// on one of our options, an Esc or B press, or a press the option can't use (a controller button or mouse
+		// button for the keyboard Key, a keyboard key, mouse button or A for the Controller button), is turned into a
+		// press of the key the option already has, so the binding stays as it was. Other mods' pages are not touched.
 
 		static constexpr std::string_view kMcmTitle = "INVENTORY RENAMER";  // SkyUI upper-cases the page's displayName
 
-		// The keymap option being bound on our MCM page, from SkyUI's config panel in the Journal: its current SKSE
-		// key code. -1 on any other mod's page, or if the panel can't be read.
-		static double CurrentRemapValue()
+		struct RemapOption
+		{
+			double value = -1.0;      // its current SKSE key code
+			bool   keyboard = false;  // the keyboard Key (else the Controller button)
+		};
+
+		// The keymap option being bound on our MCM page, from SkyUI's config panel in the Journal. value -1 on any
+		// other mod's page, or if the panel can't be read.
+		static RemapOption CurrentRemapOption()
 		{
 			auto* ui = RE::UI::GetSingleton();
 			auto  journal = ui ? ui->GetMenu(RE::JournalMenu::MENU_NAME) : nullptr;
 			if (!journal || !journal->uiMovie) {
-				return -1.0;
+				return {};
 			}
-			RE::GFxValue panel, title, index, list, entries, entry, value;
+			RE::GFxValue panel, title, index, list, entries, entry, value, text;
 			if (!journal->uiMovie->GetVariable(&panel, "_root.ConfigPanelFader.configPanel") || panel.IsUndefined() ||
 				!panel.GetMember("_titleText", &title) || !title.IsString() || !title.GetString() ||
 				std::string_view(title.GetString()) != kMcmTitle ||  // other mods' pages: left alone
@@ -247,9 +254,12 @@ namespace
 				!list.GetMember("entryList", &entries) || !entries.IsArray() ||
 				!entries.GetElement(static_cast<std::uint32_t>(index.GetNumber()), &entry) || entry.IsUndefined() ||
 				!entry.GetMember("numValue", &value) || !value.IsNumber()) {
-				return -1.0;
+				return {};
 			}
-			return value.GetNumber();
+			// Our two keymap options: "Key" (keyboard) and "Controller button" (config.json).
+			const bool keyboard = entry.GetMember("text", &text) && text.IsString() && text.GetString() &&
+			                      std::string_view(text.GetString()) == "Key";
+			return { value.GetNumber(), keyboard };
 		}
 
 		static void CancelRemapKeys(RE::InputEvent* a_events)
@@ -262,11 +272,24 @@ namespace
 				const auto device = btn->GetDevice();
 				const bool esc = device == RE::INPUT_DEVICE::kKeyboard && btn->GetIDCode() == 0x01;
 				const bool b = device == RE::INPUT_DEVICE::kGamepad && btn->GetIDCode() == 0x2000;
-				if (!esc && !b) {
+				const bool pad = device == RE::INPUT_DEVICE::kGamepad;
+				const bool keyOrMouse = device == RE::INPUT_DEVICE::kKeyboard || device == RE::INPUT_DEVICE::kMouse;
+				if (!esc && !b && !pad && !keyOrMouse) {
 					continue;
 				}
-				const auto current = static_cast<long>(CurrentRemapValue());
-				logger::debug("Key binding: {} pressed while binding, option's current key {}", esc ? "Esc" : "B", current);
+				const auto option = CurrentRemapOption();
+				if (option.value == -1.0) {
+					continue;  // not our page
+				}
+				// A (0x1000) can't be the Controller button: it accepts the rename box.
+				const bool wrong = option.keyboard ? !(device == RE::INPUT_DEVICE::kKeyboard)
+				                                   : (keyOrMouse || btn->GetIDCode() == 0x1000);
+				if (!esc && !b && !wrong) {
+					continue;  // a press this option can use: bind it
+				}
+				const auto current = static_cast<long>(option.value);
+				logger::debug("Key binding: {} pressed while binding {}, option's current key {}",
+					esc ? "Esc" : (b ? "B" : "an unusable input"), option.keyboard ? "the key" : "the button", current);
 				if (current <= 0) {
 					continue;  // nothing to keep (unbound option, or the panel couldn't be read)
 				}
